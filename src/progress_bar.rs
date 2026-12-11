@@ -169,7 +169,7 @@ impl ProgressBar {
     pub fn set_tab_width(&self, tab_width: usize) {
         let mut state = self.state();
         state.set_tab_width(tab_width);
-        state.draw(true, Instant::now()).unwrap();
+        state.draw(true, false, Instant::now()).unwrap();
     }
 
     /// Spawns a background thread to tick the progress bar
@@ -455,7 +455,7 @@ impl ProgressBar {
     /// For slow running tasks it is recommended to rely on [`ProgressBar::enable_steady_tick()`]
     /// to ensure continued rendering of the progress bar.
     pub fn force_draw(&self) {
-        let _ = self.state().draw(true, Instant::now());
+        let _ = self.state().draw(true, false, Instant::now());
     }
 
     /// Hide the progress bar temporarily, execute `f`, then redraw the progress bar

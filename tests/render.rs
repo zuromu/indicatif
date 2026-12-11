@@ -2093,3 +2093,87 @@ fn multiline_progress_explicit_newlines() {
     pb.set_message("done");
     assert_eq!(in_mem.contents(), "progress\n\ndone");
 }
+
+#[derive(Debug, Clone)]
+struct RecordingTerm {
+    inner: InMemoryTerm,
+    writes: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+}
+
+impl RecordingTerm {
+    fn new(inner: InMemoryTerm) -> Self {
+        Self {
+            inner,
+            writes: std::sync::Arc::new(std::sync::Mutex::new(Vec::new())),
+        }
+    }
+
+    fn writes(&self) -> Vec<String> {
+        self.writes.lock().unwrap().clone()
+    }
+}
+
+impl TermLike for RecordingTerm {
+    fn width(&self) -> u16 {
+        self.inner.width()
+    }
+
+    fn height(&self) -> u16 {
+        self.inner.height()
+    }
+
+    fn move_cursor_up(&self, n: usize) -> std::io::Result<()> {
+        self.inner.move_cursor_up(n)
+    }
+
+    fn move_cursor_down(&self, n: usize) -> std::io::Result<()> {
+        self.inner.move_cursor_down(n)
+    }
+
+    fn move_cursor_right(&self, n: usize) -> std::io::Result<()> {
+        self.inner.move_cursor_right(n)
+    }
+
+    fn move_cursor_left(&self, n: usize) -> std::io::Result<()> {
+        self.inner.move_cursor_left(n)
+    }
+
+    fn write_line(&self, s: &str) -> std::io::Result<()> {
+        self.writes.lock().unwrap().push(format!("{s}\n"));
+        self.inner.write_line(s)
+    }
+
+    fn write_str(&self, s: &str) -> std::io::Result<()> {
+        self.writes.lock().unwrap().push(s.to_owned());
+        self.inner.write_str(s)
+    }
+
+    fn clear_line(&self) -> std::io::Result<()> {
+        self.inner.clear_line()
+    }
+
+    fn flush(&self) -> std::io::Result<()> {
+        self.inner.flush()
+    }
+}
+
+#[test]
+fn finished_progress_bar_ends_with_newline() {
+    let in_mem = InMemoryTerm::new(10, 40);
+    let term = RecordingTerm::new(in_mem);
+    let pb = ProgressBar::with_draw_target(
+        Some(3),
+        ProgressDrawTarget::term_like(Box::new(term.clone())),
+    );
+    pb.set_style(ProgressStyle::with_template("{pos}/{len}").unwrap());
+
+    pb.tick();
+    pb.finish();
+
+    let writes = term.writes();
+    assert_eq!(
+        writes.last().map(String::as_str),
+        Some("\n"),
+        "the finished bar should end its line instead of padding it: {writes:?}"
+    );
+}

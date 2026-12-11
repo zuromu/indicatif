@@ -348,27 +348,31 @@ impl Drawable<'_> {
     pub(crate) fn clear(mut self) -> io::Result<()> {
         let state = self.state();
         drop(state);
-        self.draw()
+        self.draw(false)
     }
 
-    pub(crate) fn draw(self) -> io::Result<()> {
+    pub(crate) fn draw(self, final_draw: bool) -> io::Result<()> {
         match self {
             Drawable::Term {
                 term,
                 last_line_count,
                 draw_state,
-            } => draw_state.draw_to_term(term, last_line_count),
+            } => draw_state.draw_to_term(term, last_line_count, final_draw),
             Drawable::Multi {
                 mut state,
                 force_draw,
                 now,
                 ..
-            } => state.draw(force_draw, None, now),
+            } => {
+                // A finished bar is only one line of the shared multi-progress
+                // output, so the final newline is handled by the multi target.
+                state.draw(force_draw, None, now)
+            }
             Drawable::TermLike {
                 term_like,
                 last_line_count,
                 draw_state,
-            } => draw_state.draw_to_term(term_like, last_line_count),
+            } => draw_state.draw_to_term(term_like, last_line_count, final_draw),
         }
     }
 
@@ -514,6 +518,7 @@ impl DrawState {
         &mut self,
         term: &(impl TermLike + ?Sized),
         bar_count: &mut VisualLines, // The number of dynamic lines printed at the previous tick
+        final_draw: bool,            // The bar is finished and will not be redrawn
     ) -> io::Result<()> {
         if panicking() {
             return Ok(());
@@ -560,8 +565,9 @@ impl DrawState {
         let mut real_height = VisualLines::default();
         let mut last_line_width = None;
 
-        for line in self.lines.iter() {
+        for (idx, line) in self.lines.iter().enumerate() {
             let metrics = line.wrapped_metrics(term_width);
+            let is_last = idx + 1 == self.lines.len();
 
             // Check here for bar lines that exceed the terminal height
             if matches!(line, LineType::Bar(_)) {
@@ -580,9 +586,15 @@ impl DrawState {
             term.write_str(line.as_ref())?;
 
             if self.move_cursor {
-                // In move_cursor mode lines are updated without clearing first, so pad every
-                // line to clear trailing characters from longer previous draws (#790).
-                write_line_filler(term, term_width, metrics.last_line_width)?;
+                if final_draw && is_last {
+                    // End the finished bar's line instead of padding it, so the
+                    // trailing spaces don't garble the scrollback on a resize.
+                    term.write_line("")?;
+                } else {
+                    // In move_cursor mode lines are updated without clearing first, so pad every
+                    // line to clear trailing characters from longer previous draws (#790).
+                    write_line_filler(term, term_width, metrics.last_line_width)?;
+                }
             }
 
             last_line_width = Some(metrics.last_line_width);
@@ -590,14 +602,26 @@ impl DrawState {
 
         if !self.move_cursor {
             if let Some(last_line_width) = last_line_width {
-                // For the last line of the output, keep the cursor on the right terminal
-                // side so that next user writes/prints will happen on the next line
-                write_line_filler(term, term_width, last_line_width)?;
+                if final_draw {
+                    // End the finished bar's line instead of padding it, so the
+                    // trailing spaces don't garble the scrollback on a resize.
+                    term.write_line("")?;
+                } else {
+                    // For the last line of the output, keep the cursor on the right terminal
+                    // side so that next user writes/prints will happen on the next line
+                    write_line_filler(term, term_width, last_line_width)?;
+                }
             }
         }
 
         term.flush()?;
-        *bar_count = real_height + shift;
+        *bar_count = if final_draw {
+            // The cursor is on the line after the finished output now, so there is
+            // nothing left to move over on the next draw.
+            VisualLines::default()
+        } else {
+            real_height + shift
+        };
 
         Ok(())
     }
@@ -958,7 +982,7 @@ mod tests {
             };
             let mut bar_count = VisualLines::default();
             state
-                .draw_to_term(term.as_ref(), &mut bar_count)
+                .draw_to_term(term.as_ref(), &mut bar_count, false)
                 .expect("drawing to a terminal narrower than its content must not fail");
 
             // No run of filler spaces may exceed the terminal width.

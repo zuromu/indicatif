@@ -472,7 +472,7 @@ impl MultiState {
         }
 
         drop(draw_state);
-        let drawable = drawable.draw();
+        let drawable = drawable.draw(false);
 
         for index in reap_indices {
             self.remove_idx(index);

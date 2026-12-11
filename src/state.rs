@@ -72,7 +72,7 @@ impl BarState {
 
         // There's no need to update the estimate here; once the `status` is no longer
         // `InProgress`, we will use the length and elapsed time to estimate.
-        let _ = self.draw(true, now);
+        let _ = self.draw(true, true, now);
     }
 
     pub(crate) fn reset(&mut self, now: Instant, mode: Reset) {
@@ -92,7 +92,7 @@ impl BarState {
                 tracker.reset(&self.state, now);
             }
 
-            let _ = self.draw(false, now);
+            let _ = self.draw(false, false, now);
         }
     }
 
@@ -152,7 +152,7 @@ impl BarState {
             tracker.tick(&self.state, now);
         }
 
-        let _ = self.draw(false, now);
+        let _ = self.draw(false, false, now);
     }
 
     pub(crate) fn println(&mut self, now: Instant, msg: &str) {
@@ -182,7 +182,7 @@ impl BarState {
         }
 
         drop(draw_state);
-        let _ = drawable.draw();
+        let _ = drawable.draw(false);
     }
 
     pub(crate) fn suspend<F: FnOnce() -> R, R>(&mut self, now: Instant, f: F) -> R {
@@ -195,11 +195,16 @@ impl BarState {
         }
 
         let ret = f();
-        let _ = self.draw(true, Instant::now());
+        let _ = self.draw(true, false, Instant::now());
         ret
     }
 
-    pub(crate) fn draw(&mut self, mut force_draw: bool, now: Instant) -> io::Result<()> {
+    pub(crate) fn draw(
+        &mut self,
+        mut force_draw: bool,
+        final_draw: bool,
+        now: Instant,
+    ) -> io::Result<()> {
         // `|= self.is_finished()` should not be needed here, but we used to always draw for
         // finished progress bars, so it's kept as to not cause compatibility issues in weird cases.
         force_draw |= self.state.is_finished();
@@ -221,7 +226,7 @@ impl BarState {
         }
 
         drop(draw_state);
-        drawable.draw()
+        drawable.draw(final_draw)
     }
 }
 
