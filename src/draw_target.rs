@@ -519,6 +519,40 @@ impl DrawState {
             return Ok(());
         }
 
+        let term_width = term.width() as usize;
+        let term_height = VisualLines::from(term.height());
+
+        // Here we calculate the terminal vertical real estate that the state requires
+        let full_height = self.visual_line_count(.., term_width);
+
+        // If we align to the bottom and the new height is less than before, clear the lines that
+        // are not used by the new content.
+        let shift = match self.alignment {
+            MultiProgressAlignment::Bottom if full_height < *bar_count => *bar_count - full_height,
+            _ => VisualLines::default(),
+        };
+
+        // Accumulate the displayed height in here. This differs from `full_height` in that it will
+        // accurately reflect the number of lines that have been displayed on the terminal, if the
+        // full height exceeds the terminal height.
+        let mut real_height = VisualLines::default();
+        // Stop at the first bar line that would exceed the terminal height.
+        let visible = self
+            .lines
+            .iter()
+            .map(|line| (line, line.wrapped_metrics(term_width)))
+            .take_while(|(line, metrics)| {
+                if !matches!(line, LineType::Bar(_)) {
+                    return true;
+                }
+                if real_height + metrics.height > term_height {
+                    return false;
+                }
+                real_height += metrics.height;
+                true
+            })
+            .collect::<Vec<_>>();
+
         if !self.lines.is_empty() && self.move_cursor {
             // Move up to first line (assuming the last line doesn't contain a '\n') and then move to then front of the line
             term.move_cursor_up(bar_count.as_usize().saturating_sub(1))?;
@@ -536,43 +570,12 @@ impl DrawState {
             term.move_cursor_up(n.saturating_sub(1))?;
         }
 
-        let term_width = term.width() as usize;
+        for _ in 0..shift.as_usize() {
+            term.write_line("")?;
+        }
 
-        // Here we calculate the terminal vertical real estate that the state requires
-        let full_height = self.visual_line_count(.., term_width);
-
-        let shift = match self.alignment {
-            // If we align to the bottom and the new height is less than before, clear the lines
-            // that are not used by the new content.
-            MultiProgressAlignment::Bottom if full_height < *bar_count => {
-                let shift = *bar_count - full_height;
-                for _ in 0..shift.as_usize() {
-                    term.write_line("")?;
-                }
-                shift
-            }
-            _ => VisualLines::default(),
-        };
-
-        // Accumulate the displayed height in here. This differs from `full_height` in that it will
-        // accurately reflect the number of lines that have been displayed on the terminal, if the
-        // full height exceeds the terminal height.
-        let mut real_height = VisualLines::default();
         let mut last_line_width = None;
-
-        for line in self.lines.iter() {
-            let metrics = line.wrapped_metrics(term_width);
-
-            // Check here for bar lines that exceed the terminal height
-            if matches!(line, LineType::Bar(_)) {
-                // Stop here if printing this bar would exceed the terminal height
-                if real_height + metrics.height > term.height().into() {
-                    break;
-                }
-
-                real_height += metrics.height;
-            }
-
+        for (line, metrics) in visible {
             if last_line_width.is_some() && !self.move_cursor {
                 term.write_line("")?;
             }
