@@ -557,8 +557,20 @@ impl DrawState {
             // Move up to first line (assuming the last line doesn't contain a '\n') and then move to
             // the front of the line. If nothing was drawn last time, the cursor is still at the end
             // of a line that must be kept, and the next write starts a new line.
-            if bar_count.as_usize() > 0 {
-                term.move_cursor_up(bar_count.as_usize() - 1)?;
+            let previous = bar_count.as_usize();
+            if previous > 0 {
+                let height = visible
+                    .iter()
+                    .fold(shift, |acc, (_, metrics)| acc + metrics.height)
+                    .as_usize();
+                // Clear the rows below the new output, from the bottom up.
+                for row in (height..previous).rev() {
+                    term.clear_line()?;
+                    if row > height {
+                        term.move_cursor_up(1)?;
+                    }
+                }
+                term.move_cursor_up(height.min(previous - 1))?;
                 term.write_str("\r")?;
             }
         } else {

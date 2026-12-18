@@ -2155,3 +2155,75 @@ fn multi_progress_move_cursor_keeps_printed_lines() {
         "before 1\nbefore 2\nfoo\nstill running\nsecond bar\nthird bar"
     );
 }
+
+#[test]
+fn multi_progress_move_cursor_clear_and_drop() {
+    let in_mem = InMemoryTerm::new(10, 80);
+    let mp =
+        MultiProgress::with_draw_target(ProgressDrawTarget::term_like(Box::new(in_mem.clone())));
+    mp.set_move_cursor(true);
+
+    let pb1 = mp.add(ProgressBar::new_spinner());
+    let pb2 = mp.add(ProgressBar::new_spinner());
+    let pb3 = mp.add(ProgressBar::new_spinner());
+    let pb4 = mp.add(ProgressBar::new_spinner());
+
+    pb1.set_message("This is quite a long message");
+    pb2.set_message("This is quite a long message");
+    pb3.set_message("This is quite a long message");
+    pb4.set_message("This is quite a long message");
+
+    pb1.tick();
+    pb2.tick();
+    pb3.tick();
+    pb4.tick();
+
+    mp.clear().unwrap();
+    assert_eq!(in_mem.contents(), "");
+
+    drop(pb4);
+    drop(pb3);
+    drop(pb2);
+    drop(pb1);
+    assert_eq!(in_mem.contents(), "");
+}
+
+#[test]
+fn multi_progress_move_cursor_shrink() {
+    let in_mem = InMemoryTerm::new(10, 80);
+    let mp =
+        MultiProgress::with_draw_target(ProgressDrawTarget::term_like(Box::new(in_mem.clone())));
+    mp.set_move_cursor(true);
+
+    let style = ProgressStyle::with_template("{msg}").unwrap();
+    let pb1 = mp.add(ProgressBar::new_spinner().with_style(style.clone()));
+    let pb2 = mp.add(ProgressBar::new_spinner().with_style(style.clone()));
+    let pb3 = mp.add(ProgressBar::new_spinner().with_style(style.clone()));
+
+    pb1.set_message("line 1\nline 1b");
+    pb2.set_message("line 2");
+    pb3.set_message("line 3");
+    assert_eq!(in_mem.contents(), "line 1\nline 1b\nline 2\nline 3");
+
+    pb1.set_message("line 1");
+    assert_eq!(in_mem.contents(), "line 1\nline 2\nline 3");
+
+    pb3.finish_and_clear();
+    assert_eq!(in_mem.contents(), "line 1\nline 2");
+
+    pb2.finish_and_clear();
+    assert_eq!(in_mem.contents(), "line 1");
+
+    pb1.finish_and_clear();
+    assert_eq!(in_mem.contents(), "");
+
+    // A println after the bars are gone leaves no rows of the old bars below it.
+    let pb4 = mp.add(ProgressBar::new_spinner().with_style(style.clone()));
+    let pb5 = mp.add(ProgressBar::new_spinner().with_style(style));
+    pb4.set_message("fourth bar");
+    pb5.set_message("fifth bar");
+    mp.remove(&pb4);
+    mp.remove(&pb5);
+    mp.println("after").unwrap();
+    assert_eq!(in_mem.contents(), "after");
+}
