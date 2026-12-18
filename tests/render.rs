@@ -2227,3 +2227,23 @@ fn multi_progress_move_cursor_shrink() {
     mp.println("after").unwrap();
     assert_eq!(in_mem.contents(), "after");
 }
+
+#[test]
+fn multi_progress_move_cursor_bottom_alignment() {
+    let in_mem = InMemoryTerm::new(10, 80);
+    let mp =
+        MultiProgress::with_draw_target(ProgressDrawTarget::term_like(Box::new(in_mem.clone())));
+    mp.set_move_cursor(true);
+    mp.set_alignment(MultiProgressAlignment::Bottom);
+
+    let style = ProgressStyle::with_template("{msg}").unwrap();
+    let pb1 = mp.add(ProgressBar::new_spinner().with_style(style.clone()));
+    let pb2 = mp.add(ProgressBar::new_spinner().with_style(style));
+
+    pb1.set_message("first bar");
+    pb2.set_message("second bar");
+    assert_eq!(in_mem.contents(), "first bar\nsecond bar");
+
+    pb1.finish_and_clear();
+    assert_eq!(in_mem.contents(), "\nsecond bar");
+}

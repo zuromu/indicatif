@@ -587,6 +587,9 @@ impl DrawState {
         }
 
         for _ in 0..shift.as_usize() {
+            if self.move_cursor {
+                term.clear_line()?;
+            }
             term.write_line("")?;
         }
 
