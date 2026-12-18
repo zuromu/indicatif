@@ -554,9 +554,13 @@ impl DrawState {
             .collect::<Vec<_>>();
 
         if !self.lines.is_empty() && self.move_cursor {
-            // Move up to first line (assuming the last line doesn't contain a '\n') and then move to then front of the line
-            term.move_cursor_up(bar_count.as_usize().saturating_sub(1))?;
-            term.write_str("\r")?;
+            // Move up to first line (assuming the last line doesn't contain a '\n') and then move to
+            // the front of the line. If nothing was drawn last time, the cursor is still at the end
+            // of a line that must be kept, and the next write starts a new line.
+            if bar_count.as_usize() > 0 {
+                term.move_cursor_up(bar_count.as_usize() - 1)?;
+                term.write_str("\r")?;
+            }
         } else {
             // Fork of console::clear_last_lines that assumes that the last line doesn't contain a '\n'
             let n = bar_count.as_usize();

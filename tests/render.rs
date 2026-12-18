@@ -500,8 +500,7 @@ fn multi_progress_move_cursor() {
     pb1.tick();
     assert_eq!(
         in_mem.moves_since_last_check(),
-        r#"Str("\r")
-Str("░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░ 0/10")
+        r#"Str("░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░ 0/10")
 Str("")
 Flush
 "#
@@ -2110,4 +2109,49 @@ fn multiline_progress_explicit_newlines() {
 
     pb.set_message("done");
     assert_eq!(in_mem.contents(), "progress\n\ndone");
+}
+
+#[test]
+fn multi_progress_move_cursor_keeps_printed_lines() {
+    let in_mem = InMemoryTerm::new(10, 80);
+    let mp =
+        MultiProgress::with_draw_target(ProgressDrawTarget::term_like(Box::new(in_mem.clone())));
+    mp.set_move_cursor(true);
+
+    let style = ProgressStyle::with_template("{msg}").unwrap();
+
+    mp.println("before 1").unwrap();
+    mp.println("before 2").unwrap();
+    assert_eq!(in_mem.contents(), "before 1\nbefore 2");
+
+    let pb1 = mp.add(
+        ProgressBar::new_spinner()
+            .with_style(style.clone())
+            .with_finish(ProgressFinish::AndLeave),
+    );
+    pb1.set_message("This is quite a long message");
+    assert_eq!(
+        in_mem.contents(),
+        "before 1\nbefore 2\nThis is quite a long message"
+    );
+
+    mp.println("foo").unwrap();
+    assert_eq!(
+        in_mem.contents(),
+        "before 1\nbefore 2\nfoo\nThis is quite a long message"
+    );
+
+    pb1.set_message("still running");
+    assert_eq!(in_mem.contents(), "before 1\nbefore 2\nfoo\nstill running");
+
+    // The line of a finished `AndLeave` bar stays on screen below the new bars.
+    let pb2 = mp.add(ProgressBar::new_spinner().with_style(style.clone()));
+    let pb3 = mp.add(ProgressBar::new_spinner().with_style(style));
+    drop(pb1);
+    pb2.set_message("second bar");
+    pb3.set_message("third bar");
+    assert_eq!(
+        in_mem.contents(),
+        "before 1\nbefore 2\nfoo\nstill running\nsecond bar\nthird bar"
+    );
 }
