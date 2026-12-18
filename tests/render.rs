@@ -2111,3 +2111,100 @@ fn multiline_progress_explicit_newlines() {
     pb.set_message("done");
     assert_eq!(in_mem.contents(), "progress\n\ndone");
 }
+
+#[test]
+fn multi_progress_overflow_zombies_reaped_on_subsequent_draw() {
+    let in_mem = InMemoryTerm::new(4, 80);
+    let mp =
+        MultiProgress::with_draw_target(ProgressDrawTarget::term_like(Box::new(in_mem.clone())));
+    let style = ProgressStyle::with_template("{msg}").unwrap();
+
+    let header = mp.add(
+        ProgressBar::new_spinner()
+            .with_style(style.clone())
+            .with_message("Starting jobs"),
+    );
+    header.tick();
+
+    for n in 1..=5 {
+        let pb = mp.add(
+            ProgressBar::new_spinner()
+                .with_style(style.clone())
+                .with_message(format!("foo {n}")),
+        );
+        pb.tick();
+        pb.finish_with_message(format!("bar {n}"));
+    }
+
+    header.finish_with_message("Completed jobs = true");
+    let _ = in_mem.moves_since_last_check();
+    drop(header);
+
+    let tail = mp.add(ProgressBar::new_spinner().with_style(style));
+    tail.finish_with_message("Wrapped up");
+    drop(tail);
+
+    let moves = in_mem.moves_since_last_check();
+    for expected in [
+        "Str(\"bar 1\")",
+        "Str(\"bar 2\")",
+        "Str(\"bar 3\")",
+        "Str(\"bar 4\")",
+        "Str(\"bar 5\")",
+        "Str(\"Wrapped up\")",
+    ] {
+        assert!(
+            moves.contains(expected),
+            "expected {expected} in moves:\n{moves}"
+        );
+    }
+    assert_eq!(in_mem.contents(), "bar 3\nbar 4\nbar 5\nWrapped up");
+}
+
+#[test]
+fn multi_progress_overflow_zombies_after_remove() {
+    let in_mem = InMemoryTerm::new(4, 80);
+    let mp =
+        MultiProgress::with_draw_target(ProgressDrawTarget::term_like(Box::new(in_mem.clone())));
+    let style = ProgressStyle::with_template("{msg}").unwrap();
+
+    let header = mp.add(
+        ProgressBar::new_spinner()
+            .with_style(style.clone())
+            .with_message("header"),
+    );
+    header.tick();
+
+    for n in 1..=5 {
+        let pb = mp.add(
+            ProgressBar::new_spinner()
+                .with_style(style.clone())
+                .with_message(format!("foo {n}")),
+        );
+        pb.tick();
+        pb.finish_with_message(format!("bar {n}"));
+    }
+
+    mp.remove(&header);
+
+    let tail = mp.add(ProgressBar::new_spinner().with_style(style));
+    let _ = in_mem.moves_since_last_check();
+    tail.finish_with_message("Wrapped up");
+    drop(tail);
+
+    let moves = in_mem.moves_since_last_check();
+    for expected in [
+        "Str(\"bar 1\")",
+        "Str(\"bar 2\")",
+        "Str(\"bar 3\")",
+        "Str(\"bar 4\")",
+        "Str(\"bar 5\")",
+        "Str(\"Wrapped up\")",
+    ] {
+        assert!(
+            moves.contains(expected),
+            "expected {expected} in moves:\n{moves}"
+        );
+    }
+    assert_eq!(in_mem.contents(), "bar 3\nbar 4\nbar 5\nWrapped up");
+}

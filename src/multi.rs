@@ -441,7 +441,6 @@ impl MultiState {
         let mut reap_indices = vec![];
 
         // Reap all consecutive 'zombie' progress bars from head of the list.
-        let mut adjust = VisualLines::default();
         for &index in &self.ordering {
             let member = &self.members[index];
             if !member.is_zombie {
@@ -455,9 +454,6 @@ impl MultiState {
                 .unwrap_or_default();
             // Track the total number of zombie lines on the screen.
             self.zombie_lines_count += line_count;
-
-            // Track the number of zombie lines that will be drawn by this call to draw.
-            adjust += line_count;
 
             reap_indices.push(index);
         }
@@ -488,10 +484,29 @@ impl MultiState {
         // Add lines from `ProgressBar::println` call.
         draw_state.lines.append(&mut self.orphan_lines);
 
-        for index in &self.ordering {
-            let member = &self.members[*index];
-            if let Some(state) = &member.draw_state {
-                draw_state.lines.extend_from_slice(&state.lines[..]);
+        // Zombies reaped in this draw are drawn as text lines below, unless this is a println.
+        let drawn_as_text = match extra_lines {
+            Some(_) => 0,
+            None => reap_indices.len(),
+        };
+
+        for (position, index) in self.ordering.iter().enumerate() {
+            let Some(state) = &self.members[*index].draw_state else {
+                continue;
+            };
+
+            // Zombies are drawn here for the last time. As text lines they stay on screen like
+            // printed lines, so the terminal height doesn't cut them off and they don't take rows
+            // from the active bars below them.
+            if position < drawn_as_text {
+                draw_state
+                    .lines
+                    .extend(state.lines.iter().map(|line| match line {
+                        LineType::Bar(bar) => LineType::Text(bar.clone()),
+                        line => line.clone(),
+                    }));
+            } else {
+                draw_state.lines.extend_from_slice(&state.lines);
             }
         }
 
@@ -500,13 +515,6 @@ impl MultiState {
 
         for index in reap_indices {
             self.remove_idx(index);
-        }
-
-        // The zombie lines were drawn for the last time, so make `DrawTarget` forget about them
-        // so they aren't cleared on next draw.
-        if extra_lines.is_none() {
-            self.draw_target
-                .adjust_last_line_count(LineAdjust::Keep(adjust));
         }
 
         drawable
