@@ -391,15 +391,27 @@ impl MultiState {
     pub(crate) fn mark_zombie(&mut self, index: MultiStateIndex) {
         let width = self.draw_target.width().map(usize::from);
 
-        let member = &mut self.members[index];
-
         // If the zombie is the first visual bar then we can reap it right now instead of
         // deferring it to the next draw.
         if index != self.ordering.first().copied().unwrap() {
-            member.is_zombie = true;
+            self.members[index].is_zombie = true;
             return;
         }
 
+        // Zombies right below this one that didn't fit on the terminal in the last draw were never
+        // shown. Draw again so that they are drawn for the last time together with this one.
+        let clipped = self.ordering[1..]
+            .iter()
+            .map(|index| &self.members[*index])
+            .take_while(|member| member.is_zombie)
+            .any(|member| member.is_clipped);
+        if clipped {
+            self.members[index].is_zombie = true;
+            let _ = self.draw(true, None, Instant::now());
+            return;
+        }
+
+        let member = &self.members[index];
         let line_count = member
             .draw_state
             .as_ref()
@@ -431,6 +443,7 @@ impl MultiState {
             Some(width) => width as usize,
             None => return Ok(()),
         };
+        let height = self.draw_target.height();
 
         // Assumption: if extra_lines is not None, then it has at least one line
         debug_assert_eq!(
@@ -489,6 +502,20 @@ impl MultiState {
             Some(_) => 0,
             None => reap_indices.len(),
         };
+        let mut bar_height = VisualLines::default();
+        for &index in &self.ordering[drawn_as_text..] {
+            let member = &mut self.members[index];
+            if let Some(state) = &member.draw_state {
+                bar_height += state
+                    .lines
+                    .iter()
+                    .filter(|line| matches!(line, LineType::Bar(_)))
+                    .fold(VisualLines::default(), |acc, line| {
+                        acc + line.wrapped_height(width)
+                    });
+            }
+            member.is_clipped = height.is_some_and(|height| bar_height > VisualLines::from(height));
+        }
 
         for (position, index) in self.ordering.iter().enumerate() {
             let Some(state) = &self.members[*index].draw_state else {
@@ -589,6 +616,9 @@ impl MultiState {
     }
 
     fn clear(&mut self, now: Instant) -> io::Result<()> {
+        for &index in &self.ordering {
+            self.members[index].is_clipped = false;
+        }
         match self.draw_target.drawable(true, now) {
             Some(mut drawable) => {
                 // Make the clear operation also wipe out zombie lines
@@ -678,6 +708,8 @@ struct MultiStateMember {
     draw_state: Option<DrawState>,
     /// Whether the corresponding progress bar (more precisely, `BarState`) has been dropped.
     is_zombie: bool,
+    /// Whether some of this member's bar lines didn't fit on the terminal in the last draw.
+    is_clipped: bool,
 }
 
 impl Debug for MultiStateMember {
@@ -685,6 +717,7 @@ impl Debug for MultiStateMember {
         f.debug_struct("MultiStateElement")
             .field("draw_state", &self.draw_state)
             .field("is_zombie", &self.is_zombie)
+            .field("is_clipped", &self.is_clipped)
             .finish_non_exhaustive()
     }
 }
