@@ -253,6 +253,19 @@ impl ProgressDrawTarget {
     pub(crate) fn adjust_last_line_count(&mut self, adjust: LineAdjust) {
         self.kind.adjust_last_line_count(adjust);
     }
+
+    /// Whether the last draw left lines on the screen that the next draw would clear.
+    pub(crate) fn has_lines(&self) -> bool {
+        match &self.kind {
+            TargetKind::Term {
+                last_line_count, ..
+            }
+            | TargetKind::TermLike {
+                last_line_count, ..
+            } => *last_line_count > VisualLines::default(),
+            _ => false,
+        }
+    }
 }
 
 #[derive(Debug)]

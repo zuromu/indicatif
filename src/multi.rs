@@ -407,6 +407,8 @@ impl MultiState {
             .map(|(d, width)| d.visual_line_count(.., width))
             .unwrap_or_default();
 
+        let on_screen = self.draw_target.has_lines();
+
         // Track the total number of zombie lines on the screen
         self.zombie_lines_count = self.zombie_lines_count.saturating_add(line_count);
 
@@ -415,6 +417,13 @@ impl MultiState {
             .adjust_last_line_count(LineAdjust::Keep(line_count));
 
         self.remove_idx(index);
+
+        // Bars below it may have finished earlier, so draw once more to reap those as well, unless
+        // the screen was cleared.
+        let next = self.ordering.first().map(|&index| &self.members[index]);
+        if on_screen && next.is_some_and(|member| member.is_zombie) {
+            let _ = self.draw(true, None, Instant::now());
+        }
     }
 
     pub(crate) fn draw(
