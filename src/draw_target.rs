@@ -524,7 +524,10 @@ impl DrawState {
         // Here we calculate the terminal vertical real estate that the state requires
         let full_height = self.visual_line_count(.., term_width);
 
-        let move_cursor = self.move_cursor && !self.lines.is_empty();
+        // Moving the cursor only replaces what the new lines cover. If there is nothing to move
+        // over, or the new content is shorter than before, clear the previous lines instead.
+        let move_cursor =
+            self.move_cursor && *bar_count > VisualLines::default() && full_height >= *bar_count;
 
         if move_cursor {
             // Move up to first line (assuming the last line doesn't contain a '\n') and then move to then front of the line
