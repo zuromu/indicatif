@@ -488,9 +488,18 @@ impl MultiState {
         // Add lines from `ProgressBar::println` call.
         draw_state.lines.append(&mut self.orphan_lines);
 
-        for index in &self.ordering {
-            let member = &self.members[*index];
-            if let Some(state) = &member.draw_state {
+        for (i, index) in self.ordering.iter().enumerate() {
+            let Some(state) = &self.members[*index].draw_state else {
+                continue;
+            };
+
+            if extra_lines.is_none() && i < reap_indices.len() {
+                // This is the last time these lines are drawn, so write them as text: unlike bars,
+                // text is not cut off at the terminal height and is not cleared by the next draw.
+                draw_state
+                    .lines
+                    .extend(state.lines.iter().map(LineType::to_text));
+            } else {
                 draw_state.lines.extend_from_slice(&state.lines[..]);
             }
         }
@@ -500,13 +509,6 @@ impl MultiState {
 
         for index in reap_indices {
             self.remove_idx(index);
-        }
-
-        // The zombie lines were drawn for the last time, so make `DrawTarget` forget about them
-        // so they aren't cleared on next draw.
-        if extra_lines.is_none() {
-            self.draw_target
-                .adjust_last_line_count(LineAdjust::Keep(adjust));
         }
 
         drawable

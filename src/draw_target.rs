@@ -686,6 +686,13 @@ pub(crate) enum LineType {
 }
 
 impl LineType {
+    pub(crate) fn to_text(&self) -> Self {
+        match self {
+            Self::Bar(line) => Self::Text(line.clone()),
+            line => line.clone(),
+        }
+    }
+
     fn wrapped_height(&self, width: usize) -> VisualLines {
         self.wrapped_metrics(width).height
     }
